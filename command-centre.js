@@ -45,7 +45,7 @@ async function api(path,body,credential=token){
 }
 function render(){
  const now=Date.now(),m=model(now-lastFetch<=20000?data:null,now);
- out('status',m.status);out('pnl',money(m.pnl));out('budget',money(m.budget));out('goal',money(m.policy?.dailyGoal));out('reason',m.valid?words(m.halt||m.reason):'Unlock to verify executor');
+ out('status',m.status);out('pnl',money(m.pnl));out('budget',money(m.budget));out('goal',money(m.policy?.dailyGoal));out('reason',m.valid?(m.halt?words(m.halt):m.reason==='ENTRY_WINDOW_CLOSED'?'Entry window closed · no new entries':words(m.reason)):'Unlock to verify executor');
  out('health',m.health?'Worker, reconciliation and GUARDIAN fresh':'Not verified · no arm');out('updated',m.valid?'Reconciled '+time(m.reconciledAt)+' IST':'No verified snapshot');
  out('mode',m.valid?words(m.policy.entryMode):'Unavailable');out('exit',m.valid?words(m.exitPolicy):'Unavailable');
  rows('position',m.open===null||!m.open?[['Position','Unavailable']]:!m.open.length?[['Position','Flat']]:m.open.flatMap(t=>{
