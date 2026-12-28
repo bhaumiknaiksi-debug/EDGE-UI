@@ -4,6 +4,7 @@
   "private": true,
   "description": "EDGE — Human Signal Terminal mobile wrapper",
   "scripts": {
+    "test:ui": "node scripts/edge-frontend-smoke.mjs && node scripts/push-enrollment-check.mjs && node scripts/browser-layout-check.mjs",
     "mobile:build": "node scripts/build-mobile.mjs",
     "mobile:assets:source": "node scripts/make-mobile-assets.mjs",
     "mobile:init": "npm run mobile:build && npm run mobile:assets:source && npx cap add ios && npm run mobile:ios:push-bridge && npx cap add android && npx capacitor-assets generate && npx cap sync",

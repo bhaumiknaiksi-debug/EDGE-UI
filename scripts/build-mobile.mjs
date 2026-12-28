@@ -5,6 +5,7 @@ import { build } from "esbuild";
 const root = process.cwd();
 const out = resolve(root, "www");
 const staticFiles = [
+  "config.js",
   "manifest.json",
   "offline.html",
   "pwa.js",

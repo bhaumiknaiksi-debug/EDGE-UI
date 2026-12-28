@@ -1,7 +1,7 @@
 /* Owner-only observational snapshots. No order placement or signal modification. */
 (()=>{
   'use strict';
-  const API='https://edge-backend-r1ng.onrender.com/api/v1/trade-snapshots';
+  const API=((globalThis.EDGE_CONFIG&&globalThis.EDGE_CONFIG.backendUrl)||'https://edge-backend-r1ng.onrender.com')+'/api/v1/trade-snapshots';
   let ownerToken='',enabled=false,pending=null,busy=false;
   const saved=new Set();
   window.edgeSnapshotWasSaved=(tier,timestamp)=>saved.has(tier+'|'+timestamp);

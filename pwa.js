@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var BACKEND_URL = "https://edge-backend-r1ng.onrender.com";
+  var BACKEND_URL = (window.EDGE_CONFIG && window.EDGE_CONFIG.backendUrl) || "https://edge-backend-r1ng.onrender.com";
   var deferredInstallPrompt = null;
   var isNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
   var isStandalone = isNative || window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
@@ -9,9 +9,9 @@
   function addStyles() {
     var style = document.createElement("style");
     style.textContent = [
-      ".edge-net-banner{position:sticky;top:0;z-index:1000;display:none;padding:7px 12px;text-align:center;font:700 9px/1.4 'Space Mono',monospace;letter-spacing:1px;background:#30151d;color:#ff8cab;border-bottom:1px solid rgba(255,51,102,.35)}",
+      ".edge-net-banner{position:sticky;top:0;z-index:1000;display:none;padding:7px 12px;text-align:center;font:700 11px/1.4 'Space Mono',monospace;letter-spacing:1px;background:#30151d;color:#ff8cab;border-bottom:1px solid rgba(255,51,102,.35)}",
       ".edge-net-banner.visible{display:block}",
-      ".edge-install-btn{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:50;border:1px solid rgba(0,229,255,.35);border-radius:999px;background:rgba(4,7,11,.94);color:#00e5ff;padding:9px 12px;font:700 9px/1 'Space Mono',monospace;letter-spacing:1px;box-shadow:0 8px 24px rgba(0,0,0,.35)}",
+      ".edge-install-btn{position:fixed;right:14px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:45;border:1px solid rgba(0,229,255,.35);border-radius:999px;background:rgba(4,7,11,.94);color:#00e5ff;padding:9px 12px;font:700 11px/1 'Space Mono',monospace;letter-spacing:1px;box-shadow:0 8px 24px rgba(0,0,0,.35)}",
       ".edge-install-btn[hidden]{display:none}"
     ].join("");
     document.head.appendChild(style);

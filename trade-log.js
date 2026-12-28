@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const root=document.getElementById('trade-log'); if(!root)return;
-  const api='https://edge-backend-r1ng.onrender.com/api/v1/trades';
+  const api=((window.EDGE_CONFIG&&window.EDGE_CONFIG.backendUrl)||'https://edge-backend-r1ng.onrender.com')+'/api/v1/trades';
   let token='',busy=false,pending=null,activeReportId='',lastBroker=null,pnlReports=[];
   const $=id=>document.getElementById(id);
   const money=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});

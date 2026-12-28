@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://edge-backend-r1ng.onrender.com; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://edge-backend-r1ng.onrender.com https://*.up.railway.app; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+<meta name="edge-backend-url" content="https://edge-backend-r1ng.onrender.com">
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -13,9 +14,12 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/edge-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/edge-icon.svg">
+<script src="/config.js"></script>
 <script src="/pwa.js" defer></script>
 <script src="/web-push.js" defer></script>
-<link rel="stylesheet" href="/command-centre.css">\n<script src="/command-centre.js" defer></script>\n<link rel="stylesheet" href="/trade-log.css">
+<link rel="stylesheet" href="/command-centre.css">
+<script src="/command-centre.js" defer></script>
+<link rel="stylesheet" href="/trade-log.css">
 <script src="/trade-log.js" defer></script>
 <script src="/kite-import.js" defer></script>
 <link rel="stylesheet" href="/trade-snapshot.css">
@@ -241,13 +245,13 @@
   }
   .alpha-row.top-conviction .alpha-strike { font-size:30px; text-shadow:0 0 12px rgba(0,255,136,.35); }
   .alpha-row.top-conviction .alpha-rank { color:var(--accent); text-shadow:0 0 10px rgba(0,255,136,.4); }
-  .alpha-top { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  .alpha-top { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
   .alpha-rank   { font-family:var(--display); font-size:20px; color:var(--muted); width:20px; }
   .alpha-strike { font-family:var(--display); font-size:24px; flex:1; }
   .alpha-tag { font-family:var(--mono); font-size:12px; padding:3px 8px; border-radius:4px; }
   .alpha-tag.ce { background:rgba(255,51,102,.15); color:var(--red); }
   .alpha-tag.pe { background:rgba(0,255,136,.15);  color:var(--accent); }
-  .alpha-oi { font-family:var(--mono); font-size:12px; color:var(--muted); text-align:right; white-space:pre; }
+  .alpha-oi { font-family:var(--mono); font-size:12px; color:var(--muted); text-align:right; white-space:normal; min-width:0; }
   /* Greeks row under each alpha */
   .alpha-greeks {
     display:grid; grid-template-columns:repeat(4,1fr); gap:4px;
@@ -521,17 +525,18 @@
   /* STRIKE ANALYSER */
   .strike-input-row { display:flex; gap:8px; margin-bottom:10px; }
   .strike-input-row input {
-    flex:1; background:#0a0a10; border:1px solid var(--border); border-radius:8px;
+    flex:1; min-width:0; background:#0a0a10; border:1px solid var(--border); border-radius:8px;
     padding:10px 12px; color:var(--text); font-family:var(--mono); font-size:14px; outline:none;
   }
   .strike-input-row input:focus { border-color:var(--accent); }
   .analyse-btn {
-    padding:10px 18px; color:#021510;
+    flex-shrink:0; padding:10px 14px; color:#021510;
     background:linear-gradient(135deg, var(--accent), var(--cyan));
     box-shadow:0 0 14px var(--glow-green);
-    font-family:var(--display); font-size:16px; letter-spacing:1px;
+    font-family:var(--display); font-size:15px; letter-spacing:1px;
     border:none; border-radius:8px; cursor:pointer; white-space:nowrap;
   }
+  @media(max-width:360px){.strike-input-row{flex-wrap:wrap}.analyse-btn{width:100%}}
   .analyse-btn:active { transform:scale(0.97); }
   #strike-result { display:none; margin-top:10px; padding:12px; background:rgba(0,255,136,.05); border:1px solid rgba(0,255,136,.2); border-radius:8px; }
   #strike-result.bearish { background:rgba(255,51,102,.05); border-color:rgba(255,51,102,.2); }
@@ -644,7 +649,7 @@
     .gate-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:rgba(255,255,255,.02);font-size:12px}
     .gate-name{color:#a7b7c0}.gate-state{font-family:var(--mono);font-size:12px;letter-spacing:.8px}
     .gate-state.pass{color:var(--accent)}.gate-state.wait{color:var(--amber)}.gate-state.block{color:var(--red)}
-    @media(max-width:390px){header{padding:9px 12px}.status-bar{gap:6px}.reconnect-btn{display:none}.human-title{font-size:28px}.human-metrics{grid-template-columns:1fr 1fr}.edge-tab{font-size:12px}}
+    @media(max-width:390px){header{padding:9px 12px}.status-bar{gap:6px;width:100%;justify-content:space-between}.reconnect-btn{margin-left:0;padding:5px 8px;font-size:11px}.human-title{font-size:28px}.human-metrics{grid-template-columns:1fr 1fr}.edge-tab{font-size:12px}}
     @media(prefers-reduced-motion:reduce){.pulse-marker{transition:none}}
     /* Battlefield + explainability */
     .battlefield-card{padding-bottom:16px}
@@ -882,7 +887,8 @@
 
   /* Stitch visual system; existing backend semantics remain authoritative. */
   :root{--bg:#111317;--surface:#1a1c1f;--surface2:#282a2d;--border:#333a37;--accent:#6dffba;--cyan:#4cd7f6;--red:#ffb4ab;--amber:#ffbc68;--muted:#a4b3aa;--text:#e2e2e6;--body:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--sans:var(--body);--display:var(--body);--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
-  body{padding-bottom:calc(100px + env(safe-area-inset-bottom));background:var(--bg)}body::before{display:none}
+  html,body{max-width:100%;overflow-x:clip}
+  body{padding-bottom:calc(100px + env(safe-area-inset-bottom));background:var(--bg)}body.pro-mode{padding-bottom:calc(162px + env(safe-area-inset-bottom))}body::before{display:none}
   header{background:rgba(17,19,23,.96);padding:16px;gap:12px;flex-wrap:wrap}.logo{font-size:22px;font-weight:700;letter-spacing:-.7px;color:var(--text);text-shadow:none}.logo span{font:12px var(--body);letter-spacing:1px;margin-top:5px}.version-tag{font:12px var(--mono);color:var(--accent);background:var(--surface2);padding:3px 5px;border-radius:4px;vertical-align:middle}
   .status-bar{flex-wrap:wrap;gap:8px;font-size:12px}.view-toggle{border-radius:24px;background:#0c0e11}.view-btn{min-height:34px;font:12px var(--body);font-weight:650}.view-btn.active{color:var(--accent);background:var(--surface2);border-radius:24px}.reconnect-btn{min-height:34px}
   .edge-tabs{position:fixed!important;top:auto!important;bottom:0;left:0;right:0;z-index:60;display:grid;padding:10px 8px calc(10px + env(safe-area-inset-bottom));margin:0;border-radius:0;border:0;border-top:1px solid var(--border);background:rgba(12,14,17,.97)}
@@ -990,13 +996,13 @@
 <section id="cc-intelligence" class="cc-panel" aria-label="Strategy intelligence">
  <div class="cc-card"><div class="cc-top"><h2>Strategy evidence</h2><button id="cc-report" type="button">Load evidence</button></div><p id="cc-report-status" role="status">Unlock on Command first.</p><div id="cc-strategies" class="cc-rows"></div><small>IMPULSE and REAPER are experimental paper strategies. ORB and VWAP remain research-only in AUTOPILOT.</small></div>
  <div class="cc-card"><h2>Recent research proposals</h2><div id="cc-proposals" class="cc-rows"></div><small>Historical observations, not buy instructions. Executor rejection reason is on Command.</small></div>
- <div class="cc-card"><h2>EXIT IQ comparison</h2><p id="cc-coverage">Unavailable</p><div id="cc-exit-results" class="cc-rows"></div><small>Matched modeled outcomes only; no automatic promotion.</small><a class="cc-button" href="https://edge-backend-r1ng.onrender.com/api/v1/opportunities/control">Full evidence &amp; replay report</a></div>
+ <div class="cc-card"><h2>EXIT IQ comparison</h2><p id="cc-coverage">Unavailable</p><div id="cc-exit-results" class="cc-rows"></div><small>Matched modeled outcomes only; no automatic promotion.</small><a class="cc-button" id="cc-report-link" href="https://edge-backend-r1ng.onrender.com/api/v1/opportunities/control">Full evidence &amp; replay report</a></div>
 </section>
 <section id="cc-control" class="cc-panel" aria-label="Paper controls and settings">
- <div class="cc-card"><h2>Paper configuration</h2><div id="cc-limits" class="cc-rows"></div><div class="cc-actions"><button id="cc-ack" type="button" disabled>Acknowledge recovered halt</button></div><div class="cc-actions"><a class="cc-button" href="https://edge-backend-r1ng.onrender.com/api/v1/execution/sandbox/control">Edit policy · original control</a></div><p class="cc-note">Policy edits, reconciliation and recovery remain in the authenticated backend panel. No live-money controls.</p></div>
+ <div class="cc-card"><h2>Paper configuration</h2><div id="cc-limits" class="cc-rows"></div><div class="cc-actions"><button id="cc-ack" type="button" disabled>Acknowledge recovered halt</button></div><div class="cc-actions"><a class="cc-button" id="cc-control-link" href="https://edge-backend-r1ng.onrender.com/api/v1/execution/sandbox/control">Edit policy · original control</a></div><p class="cc-note">Policy edits, reconciliation and recovery remain in the authenticated backend panel. No live-money controls.</p></div>
  <div class="cc-card"><details><summary>Diagnostics and weekly review</summary><p>Read-only repository links; no inferred deployment or test status.</p><div class="cc-actions"><a class="cc-button" href="https://github.com/bhaumiknaiksi-debug/edge-backend/pulls">Backend PRs</a><a class="cc-button" href="https://github.com/bhaumiknaiksi-debug/EDGE-UI/pulls">UI PRs</a></div><a class="cc-button" href="https://dashboard.render.com/web/srv-d79sva5actks73ddudkg">Render deployment</a></details></div>
 </section>
-\n<!-- SIMPLE shows only the three server-derived tier calls. Other panels remain in PRO. -->
+<!-- SIMPLE shows only the three server-derived tier calls. Other panels remain in PRO. -->
 <main class="simple-terminal" id="simple-signal-terminal" aria-label="EDGE market and three signal tiers">
   <section class="stitch-card stitch-decision" id="stitch-decision" aria-label="Current backend decision">
     <div class="stitch-kicker">YOUR NEXT MOVE</div><h1 id="stitch-decision-state" role="status">VERIFYING</h1>
@@ -1527,7 +1533,7 @@
 </dialog>
 
 <script>
-  var BACKEND = "https://edge-backend-r1ng.onrender.com";
+  var BACKEND = (window.EDGE_CONFIG && window.EDGE_CONFIG.backendUrl) || "https://edge-backend-r1ng.onrender.com";
 
   // -- Session timeline (polls /history once a minute) --
   function biasClass(b) {
@@ -2340,7 +2346,7 @@
     var expiry=market.expiryDate||market.expiry||snapshot&&snapshot.expiryDate;
     setText("simple-expiry",expiry?"EXPIRY "+String(expiry):"Expiry unavailable");
     var dte=market.daysToExpiry??market.dte;
-    setText("simple-dte",Number.isFinite(Number(dte))&&dte!==undefined&&dte!==null?String(dte)+" DAYS LEFT":"--");
+    setText("simple-dte",Number.isFinite(Number(dte))&&dte!==undefined&&dte!==null?String(dte)+(Number(dte)===1?" DAY LEFT":" DAYS LEFT"):"--");
     var volatility=market.volatilityRegime||market.volatilityLabel||snapshot&&snapshot.decision&&snapshot.decision.volatilityRegime;
     setText("simple-volatility",volatility?String(volatility).replace(/_/g," "):"Volatility unavailable");
     setText("simple-market-note",freshness?"LIVE BACKEND DATA":
@@ -2448,7 +2454,8 @@
     });return out;
   }
   function stitchRowHTML(row,compact){
-    return '<article class="stitch-row '+row.state.toLowerCase()+'"><div class="stitch-row-head"><strong>'+escapeHtml(row.contract)+'</strong><span class="stitch-state">'+row.state+'</span></div><small>'+escapeHtml("Tier "+row.tier+" · "+row.side+" · "+row.quote+" · "+(row.historical?"historical / unverified":"current snapshot"))+'</small>'+(compact?'':'<small>'+escapeHtml(row.strategy+" · "+row.selection)+'</small>')+'<small>'+escapeHtml(row.reason)+'</small></article>';
+    var meta=["Tier "+row.tier,row.side,row.quote,row.historical?"historical / unverified":"current snapshot"].filter(Boolean).join(" · ");
+    return '<article class="stitch-row '+row.state.toLowerCase()+'"><div class="stitch-row-head"><strong>'+escapeHtml(row.contract)+'</strong><span class="stitch-state">'+row.state+'</span></div><small>'+escapeHtml(meta)+'</small>'+(compact?'':'<small>'+escapeHtml(row.strategy+" · "+row.selection)+'</small>')+'<small>'+escapeHtml(row.reason)+'</small></article>';
   }
   function renderStitchMatrix(){
     var rows=stitchRows.filter(function(r){return stitchFilter==="ALL"||r.state===stitchFilter;});
@@ -2478,7 +2485,7 @@
     setText("simple-spot-price",stitchPrice(spot));
     var expiry=market.expiryDate||market.expiry||d.expiryDate||d.expiry;
     setText("simple-expiry",expiry?"EXPIRY "+String(expiry):"Expiry unavailable");
-    var dte=stitchNumber(market.daysToExpiry??market.dte??d.dte);setText("simple-dte",dte!==null?dte+" DAYS LEFT":"--");
+    var dte=stitchNumber(market.daysToExpiry??market.dte??d.dte);setText("simple-dte",dte!==null?dte+(Number(dte)===1?" DAY LEFT":" DAYS LEFT"):"--");
     setText("simple-volatility",d.ivRegime?stitchWords(d.ivRegime)+" volatility":"Volatility unavailable");
     setText("stitch-support",stitchPrice(d.support&&d.support.strike));setText("stitch-resistance",stitchPrice(d.resistance&&d.resistance.strike));
     var chart=market.chartIntelligence||ctx.chartIntelligence||{},previous=stitchNumber(chart.previousDay&&chart.previousDay.close);

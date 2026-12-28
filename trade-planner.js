@@ -3,7 +3,7 @@
  */
 (()=>{
 'use strict';
-const API='https://edge-backend-r1ng.onrender.com/api/v1/trade-plans';
+const API=((globalThis.EDGE_CONFIG&&globalThis.EDGE_CONFIG.backendUrl)||'https://edge-backend-r1ng.onrender.com')+'/api/v1/trade-plans';
 let lastStamp='',busy=false;
 const safe=(s)=>String(s==null?'':s);
 function fmt(n){return Number.isFinite(Number(n))?'₹'+Number(n).toFixed(2):'—';}

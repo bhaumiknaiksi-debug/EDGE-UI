@@ -1,6 +1,7 @@
 (function(root){
 'use strict';
-const BASE='https://edge-backend-r1ng.onrender.com/api/v1',SANDBOX=BASE+'/execution/sandbox';
+const ORIGIN=(root.EDGE_CONFIG&&root.EDGE_CONFIG.backendUrl)||'https://edge-backend-r1ng.onrender.com';
+const BASE=ORIGIN+'/api/v1',SANDBOX=BASE+'/execution/sandbox';
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const fresh=(x,now,ms=10000)=>finite(x)&&now>=x&&now-x<=ms;
 const day=t=>new Date(t+19800000).toISOString().slice(0,10);
@@ -23,12 +24,14 @@ function model(data,now=Date.now()){
  return {valid,health,worker,reconciled,guardian,eligible,flat,active,pnl,open,working,trades,policy:p,
   status:!valid?'Unavailable':!health?'Health unverified':s.haltReason?'Halted':g.locked?'Monthly locked':s.killed?'Stopped':active?'Armed · paper':s.armed?'Arming stale or mode mismatch':'Disarmed',
   canArm:!!(health&&flat&&eligible&&!g.locked&&!s.haltReason&&s.killed===true&&s.armed===false),
-  canStop:!!valid,canAck:!!(health&&flat&&s.killed===true&&s.armed===false&&!g.locked&&s.haltReason==='SANDBOX_SERVICE_UNAVAILABLE'),
+  canStop:!!valid,canAck:!!(health&&flat&&s.killed===true&&s.armed===false&&!g.locked&&(s.haltReason==='SANDBOX_SERVICE_UNAVAILABLE'||s.haltReason==='SANDBOX_READ_UNAVAILABLE')),
   budget:guardian?(g.locked?0:Math.max(0,7000+g.realizedPaise/100)):null,monthly:guardian?g.realizedPaise/100:null,
   halt:s?.haltReason,reason:h?.lastEntryResult,exitPolicy:h?.autopilotExitPolicy,accountingAt:g?.asOf,reconciledAt:s?.reconciledAt};
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={model,money,day};return;}
 const d=root.document,el=id=>d.getElementById('cc-'+id);if(!el('command'))return;
+if(el('report-link'))el('report-link').href=BASE+'/opportunities/control';
+if(el('control-link'))el('control-link').href=SANDBOX+'/control';
 let token='',data=null,report=null,epoch=0,requesting=false,reporting=false,commanding=false,lastFetch=0;
 const out=(id,v)=>{const e=el(id);if(e)e.textContent=v??'Unavailable';};
 const time=x=>finite(x)?new Date(x).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'}):'Unavailable';

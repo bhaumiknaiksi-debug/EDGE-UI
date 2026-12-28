@@ -1,7 +1,7 @@
 // EDGE iPhone/Android Home Screen Web Push. No private credentials are persisted.
 (function () {
   "use strict";
-  var API = "https://edge-backend-r1ng.onrender.com/api/v1/push";
+  var API = ((window.EDGE_CONFIG && window.EDGE_CONFIG.backendUrl) || "https://edge-backend-r1ng.onrender.com") + "/api/v1/push";
   var standalone = window.matchMedia("(display-mode: standalone)").matches ||
     window.navigator.standalone === true;
   var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);

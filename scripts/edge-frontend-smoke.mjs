@@ -83,7 +83,7 @@ assert.match(html, /<details class="edge-alerts-entry"/);
 assert.match(html, /id="edge-push-slot"/);
 assert.match(push, /slot\.replaceChildren\(box\)/);
 assert.match(push, /Promise\.race\(/, "Service-worker readiness must have a bounded timeout");
-assert.match(worker, /edge-shell-v16/, "Users must get a refreshed PWA shell");
+assert.match(worker, /edge-shell-v17/, "Users must get a refreshed PWA shell");
 assert.match(worker, /fetch\(request, \{ cache: "no-store" \}\)/, "PWA should prefer uncached app shell and JS");
 assert.match(html, /id="edge-refresh-app"/, "Update/reload control must remain accessible in Lab");
 assert.match(pwa, /edgeApplyMarketStatus/, "Market status must be applied from the backend");
@@ -413,6 +413,7 @@ assert.equal(commandModel({...ccValid,state:{...ccValid.state,monthlyGuardian:{.
 assert.equal(commandModel({...ccValid,state:{...ccValid.state,orders:{a:{state:"OPEN"}}}},ccNow).canArm,false);
 assert.equal(commandModel({...ccValid,state:{...ccValid.state,policy:{entryMode:"OPENING_RANGE_SHADOW_V1"}}},ccNow).canArm,false);
 assert.equal(commandModel({...ccValid,state:{...ccValid.state,haltReason:"SANDBOX_SERVICE_UNAVAILABLE"}},ccNow).canAck,true);
+assert.equal(commandModel({...ccValid,state:{...ccValid.state,haltReason:"SANDBOX_READ_UNAVAILABLE"}},ccNow).canAck,true);
 assert.equal(commandModel({...ccValid,state:{...ccValid.state,haltReason:"MONTHLY_LOSS_LOCK"}},ccNow).canAck,false);
 assert.equal(commandModel({...ccValid,state:{...ccValid.state,armed:true,killed:false}},ccNow).active,true);
 assert.equal(commandModel({...ccValid,state:{...ccValid.state,armed:true,killed:false,armedDay:"2026-11-16"}},ccNow).active,false);
@@ -420,4 +421,10 @@ assert.doesNotMatch(commandCode,/localStorage|sessionStorage/,"Owner code must n
 for(const id of ["command","intelligence","control","login","arm","stop","ack","report","position","limits"])assert.match(html,new RegExp('id="cc-'+id+'"'));
 assert.match(worker,/command-centre\.js/);
 assert.match(worker,/command-centre\.css/);
+assert.match(worker,/config\.js/);
+assert.doesNotMatch(simpleSandbox.stitchRowHTML({tier:'B',side:'',quote:'Quote unavailable',historical:false,strategy:'LONG_CALL',selection:'test',reason:'none',state:'BLOCKED'}),/·\s+·/,'Empty side must not emit duplicate separator dots');
+const dteOne = d('B','WAIT_FOR_TRIGGER',false);
+dteOne.market.daysToExpiry = 1;
+simpleSandbox.renderSimpleSignals(dteOne);
+assert.equal(simpleEl('simple-dte').textContent,'1 DAY LEFT');
 console.log("Command Centre PASS: unknown state, paper-only guard, stale reconciliation, monthly lock, wrong policy, stopped halt acknowledgement, session arming and shell assets");
