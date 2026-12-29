@@ -332,6 +332,69 @@ class CDPClient {
       if (key === 'MARKET_CLOSED') await saveShot('pro-trade-market-closed-390x844', '#decision-block');
     }
 
+    // Verify 3-state provenance badges (LIVE / HISTORICAL / UNVERIFIED) in real Chrome DOM
+    await cdp.evaluate(`(() => { pollGeneration++; clearTimeout(pollTimer); })()`);
+    await cdp.evaluate(`(() => {
+      const fx = ${JSON.stringify(browserFixtures.READY_TO_EXECUTE)};
+      fx.timestamp = new Date().toISOString();
+      window.edgeBackendMarketStatus = { phase: 'OPEN', serverTime: fx.timestamp, lastFetch: Date.now(), liveDataFresh: true };
+      window.edgeBackendMarketStatusCheckedAt = Date.now();
+      render(fx);
+    })()`);
+    await new Promise(r => setTimeout(r, 60));
+    const domLive = await cdp.evaluate(`({
+      decState: document.getElementById('decision-provenance')?.getAttribute('data-provenance-state'),
+      decText: document.getElementById('decision-provenance')?.textContent || '',
+      battleState: document.getElementById('battle-provenance')?.getAttribute('data-provenance-state'),
+      overflow: document.documentElement.scrollWidth - window.innerWidth
+    })`);
+    assert.equal(domLive.decState, 'LIVE');
+    assert.equal(domLive.battleState, 'LIVE');
+    assert.match(domLive.decText, /^LIVE MARKET DATA/);
+    assert.ok(domLive.overflow <= 1, 'LIVE provenance overflow: ' + domLive.overflow);
+
+    await cdp.evaluate(`(() => {
+      const fx = ${JSON.stringify(browserFixtures.READY_TO_EXECUTE)};
+      fx.timestamp = new Date().toISOString();
+      window.edgeBackendMarketStatus = null;
+      window.edgeBackendMarketStatusCheckedAt = 0;
+      render(fx);
+    })()`);
+    await new Promise(r => setTimeout(r, 60));
+    const domUnverified = await cdp.evaluate(`({
+      decState: document.getElementById('decision-provenance')?.getAttribute('data-provenance-state'),
+      decText: document.getElementById('decision-provenance')?.textContent || '',
+      battleState: document.getElementById('battle-provenance')?.getAttribute('data-provenance-state'),
+      battleNote: document.getElementById('battle-note')?.textContent || '',
+      badge: document.getElementById('decision-action')?.textContent || '',
+      overflow: document.documentElement.scrollWidth - window.innerWidth
+    })`);
+    assert.equal(domUnverified.decState, 'UNVERIFIED');
+    assert.equal(domUnverified.battleState, 'UNVERIFIED');
+    assert.match(domUnverified.decText, /^UNVERIFIED DATA · NOT LIVE/);
+    assert.match(domUnverified.battleNote, /Live market status unverified/);
+    assert.equal(domUnverified.badge, 'READY', 'UNVERIFIED provenance must not alter backend decision state');
+    assert.ok(domUnverified.overflow <= 1, 'UNVERIFIED provenance overflow: ' + domUnverified.overflow);
+
+    await cdp.evaluate(`(() => {
+      const fx = ${JSON.stringify(browserFixtures.READY_TO_EXECUTE)};
+      fx.timestamp = new Date(Date.now() - 180000).toISOString();
+      window.edgeBackendMarketStatus = { phase: 'OPEN', serverTime: new Date().toISOString(), lastFetch: Date.now(), liveDataFresh: true };
+      window.edgeBackendMarketStatusCheckedAt = Date.now();
+      render(fx);
+    })()`);
+    await new Promise(r => setTimeout(r, 60));
+    const domStaleHist = await cdp.evaluate(`({
+      decState: document.getElementById('decision-provenance')?.getAttribute('data-provenance-state'),
+      decText: document.getElementById('decision-provenance')?.textContent || '',
+      battleState: document.getElementById('battle-provenance')?.getAttribute('data-provenance-state'),
+      overflow: document.documentElement.scrollWidth - window.innerWidth
+    })`);
+    assert.equal(domStaleHist.decState, 'HISTORICAL');
+    assert.equal(domStaleHist.battleState, 'HISTORICAL');
+    assert.match(domStaleHist.decText, /^HISTORICAL SNAPSHOT · NOT LIVE/);
+    assert.ok(domStaleHist.overflow <= 1, 'HISTORICAL provenance overflow: ' + domStaleHist.overflow);
+
     // Check zero CSP, Log, console.error, or uncaught exception events
     const logErrors = cdp.events
       .filter(e =>

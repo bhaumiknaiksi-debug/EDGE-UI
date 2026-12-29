@@ -624,5 +624,182 @@ assert.match(getProEl("decision-provenance").textContent, /HISTORICAL SNAPSHOT �
 assert.ok(getProEl("entry-geometry-wrap").innerHTML.includes("Unavailable"), "Missing entry levels must display Unavailable");
 assert.ok(getProEl("risk-table-wrap").innerHTML.includes("Unavailable"), "Missing target2/rrTarget2 must display Unavailable");
 
-console.log("Pro integration PASS: decision.orchestration states, non-inference, structural entry geometry, directional & spread risk geometry, and provenance honesty");
+// Data-provenance classification: LIVE, HISTORICAL, UNVERIFIED (fail-closed, never default to LIVE).
+function checkProvenance(snapshot, env = {}) {
+  const prevOnline = proSandbox.navigator.onLine;
+  const prevStatus = proSandbox.window.edgeBackendMarketStatus;
+  const prevCheckedAt = proSandbox.window.edgeBackendMarketStatusCheckedAt;
+  const prevLastData = proSandbox.lastData;
+  try {
+    proSandbox.navigator.onLine = env.online !== undefined ? env.online : true;
+    proSandbox.window.edgeBackendMarketStatus = env.mStatus !== undefined
+      ? env.mStatus
+      : { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true };
+    proSandbox.window.edgeBackendMarketStatusCheckedAt = env.checkedAt !== undefined
+      ? env.checkedAt
+      : Date.now();
+    proSandbox.lastData = snapshot;
+    const prov = proSandbox.isSnapshotHistorical(snapshot);
+    proSandbox.renderBattlefield(snapshot);
+    proSandbox.renderDecision(snapshot, snapshot.decision, snapshot.signalQuality, snapshot.bias, snapshot.ivRegime);
+    return {
+      prov,
+      decText: getProEl("decision-provenance").textContent,
+      decClass: getProEl("decision-provenance").className,
+      decState: getProEl("decision-provenance").getAttribute("data-provenance-state"),
+      battleText: getProEl("battle-provenance").textContent,
+      battleClass: getProEl("battle-provenance").className,
+      battleState: getProEl("battle-provenance").getAttribute("data-provenance-state"),
+      battleNote: getProEl("battle-note").textContent,
+      actionBadge: getProEl("decision-action").textContent
+    };
+  } finally {
+    proSandbox.navigator.onLine = prevOnline;
+    proSandbox.window.edgeBackendMarketStatus = prevStatus;
+    proSandbox.window.edgeBackendMarketStatusCheckedAt = prevCheckedAt;
+    proSandbox.lastData = prevLastData;
+  }
+}
+
+function freshOpenReadySnapshot() {
+  const fx = structuredClone(makeBackend9d5a341Fixtures(new Date().toISOString()).READY_TO_EXECUTE);
+  fx.timestamp = new Date().toISOString();
+  fx.market.phase = "OPEN";
+  return fx;
+}
+
+// 1. Positively verified LIVE status
+const resLive = checkProvenance(freshOpenReadySnapshot(), {
+  online: true,
+  mStatus: { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true, tokenExpired: false },
+  checkedAt: Date.now()
+});
+assert.equal(resLive.prov.state, "LIVE");
+assert.equal(resLive.prov.live, true);
+assert.equal(resLive.prov.historical, false);
+assert.equal(resLive.prov.unverified, false);
+assert.equal(resLive.decState, "LIVE");
+assert.equal(resLive.battleState, "LIVE");
+assert.ok(resLive.decClass.includes("live") && resLive.battleClass.includes("live"));
+assert.match(resLive.decText, /^LIVE MARKET DATA · \d{2}:\d{2}:\d{2} IST$/);
+assert.equal(resLive.actionBadge, "READY");
+
+// Verified LIVE provenance must NOT turn WAIT_FOR_TRIGGER into READY
+const fxLiveWait = structuredClone(makeBackend9d5a341Fixtures(new Date().toISOString()).WAIT_FOR_TRIGGER);
+fxLiveWait.timestamp = new Date().toISOString();
+const resLiveWait = checkProvenance(fxLiveWait);
+assert.equal(resLiveWait.prov.state, "LIVE");
+assert.equal(resLiveWait.actionBadge, "WAIT TRIGGER");
+
+// 2. Missing or inconclusive market phase -> UNVERIFIED (never LIVE)
+const fxNoPhase = freshOpenReadySnapshot();
+delete fxNoPhase.market.phase;
+const resNoPhase = checkProvenance(fxNoPhase);
+assert.equal(resNoPhase.prov.state, "UNVERIFIED");
+assert.equal(resNoPhase.decState, "UNVERIFIED");
+assert.ok(resNoPhase.decClass.includes("unverified"));
+assert.match(resNoPhase.decText, /^UNVERIFIED DATA · NOT LIVE · /);
+assert.match(resNoPhase.battleNote, /Live market status unverified/);
+assert.equal(resNoPhase.actionBadge, "READY", "Provenance classification must not alter backend decision logic");
+
+const fxNoMarketObj = freshOpenReadySnapshot();
+delete fxNoMarketObj.market;
+assert.equal(checkProvenance(fxNoMarketObj).prov.state, "UNVERIFIED");
+
+const fxUnknownPhase = freshOpenReadySnapshot();
+fxUnknownPhase.market.phase = "UNKNOWN";
+assert.equal(checkProvenance(fxUnknownPhase).prov.state, "UNVERIFIED");
+
+// 3. Missing timestamp -> UNVERIFIED (unless closed)
+for (const badMissing of [undefined, null, "", "   "]) {
+  const fxMissingTs = freshOpenReadySnapshot();
+  if (badMissing === undefined) delete fxMissingTs.timestamp;
+  else fxMissingTs.timestamp = badMissing;
+  const r = checkProvenance(fxMissingTs);
+  assert.equal(r.prov.state, "UNVERIFIED", `Missing timestamp (${String(badMissing)}) must be UNVERIFIED`);
+  assert.equal(r.decText, "UNVERIFIED DATA · NOT LIVE");
+}
+
+// 4. Invalid timestamp (bad string, pure numeric string, future timestamp) -> UNVERIFIED
+for (const invalidTs of ["not-a-date", "2026-99-99T10:00:00Z", "123456", new Date(Date.now() + 120000).toISOString()]) {
+  const fxBadTs = freshOpenReadySnapshot();
+  fxBadTs.timestamp = invalidTs;
+  const r = checkProvenance(fxBadTs);
+  assert.equal(r.prov.state, "UNVERIFIED", `Invalid timestamp (${invalidTs}) must be UNVERIFIED`);
+  assert.equal(r.decText, "UNVERIFIED DATA · NOT LIVE");
+}
+
+// 5. Unavailable, expired, offline, token-expired or unconfirmed status checks -> UNVERIFIED
+const unverifiedStatusCases = [
+  ["missing status object", { mStatus: null, checkedAt: 0 }],
+  ["expired checkedAt (>90s)", { mStatus: { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true }, checkedAt: Date.now() - 95000 }],
+  ["future checkedAt", { mStatus: { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true }, checkedAt: Date.now() + 60000 }],
+  ["liveDataFresh=false", { mStatus: { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: false }, checkedAt: Date.now() }],
+  ["liveDataFresh missing", { mStatus: { phase: "OPEN", lastFetch: Date.now() }, checkedAt: Date.now() }],
+  ["lastFetch missing", { mStatus: { phase: "OPEN", liveDataFresh: true }, checkedAt: Date.now() }],
+  ["tokenExpired=true", { mStatus: { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true, tokenExpired: true }, checkedAt: Date.now() }],
+  ["navigator offline", { online: false, mStatus: { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true }, checkedAt: Date.now() }],
+  ["inconclusive mStatus phase", { mStatus: { phase: "UNKNOWN", lastFetch: Date.now(), liveDataFresh: true }, checkedAt: Date.now() }]
+];
+for (const [label, env] of unverifiedStatusCases) {
+  const r = checkProvenance(freshOpenReadySnapshot(), env);
+  assert.equal(r.prov.state, "UNVERIFIED", `${label} must classify UNVERIFIED, got ${r.prov.state}`);
+  assert.equal(r.decState, "UNVERIFIED");
+  assert.ok(r.decClass.includes("unverified"));
+}
+
+// 6. Stale snapshots -> HISTORICAL (with or without status availability)
+const fxStaleSnap = freshOpenReadySnapshot();
+fxStaleSnap.timestamp = new Date(Date.now() - 180000).toISOString();
+const resStaleLiveEnv = checkProvenance(fxStaleSnap);
+assert.equal(resStaleLiveEnv.prov.state, "HISTORICAL");
+assert.equal(resStaleLiveEnv.prov.historical, true);
+assert.ok(resStaleLiveEnv.decClass.includes("historical"));
+assert.match(resStaleLiveEnv.decText, /^HISTORICAL SNAPSHOT · NOT LIVE · /);
+
+const resStaleNoStatus = checkProvenance(fxStaleSnap, { mStatus: null, checkedAt: 0 });
+assert.equal(resStaleNoStatus.prov.state, "HISTORICAL");
+
+const resStaleFeed = checkProvenance(freshOpenReadySnapshot(), {
+  mStatus: { phase: "OPEN", lastFetch: Date.now() - 180000, liveDataFresh: false },
+  checkedAt: Date.now()
+});
+assert.equal(resStaleFeed.prov.state, "HISTORICAL");
+
+// 7. Confirmed CLOSED / PRE_OPEN / MARKET_CLOSED -> HISTORICAL
+const fxClosedPhase = freshOpenReadySnapshot();
+fxClosedPhase.market.phase = "CLOSED";
+const resClosedPhase = checkProvenance(fxClosedPhase, { mStatus: null, checkedAt: 0 });
+assert.equal(resClosedPhase.prov.state, "HISTORICAL");
+assert.match(resClosedPhase.battleNote, /Historical snapshot/);
+
+const fxPreOpenPhase = freshOpenReadySnapshot();
+fxPreOpenPhase.market.phase = "PRE_OPEN";
+assert.equal(checkProvenance(fxPreOpenPhase, { mStatus: null, checkedAt: 0 }).prov.state, "HISTORICAL");
+
+const fxClosedByStatus = freshOpenReadySnapshot();
+assert.equal(checkProvenance(fxClosedByStatus, {
+  mStatus: { phase: "CLOSED", lastFetch: Date.now(), liveDataFresh: false },
+  checkedAt: Date.now()
+}).prov.state, "HISTORICAL");
+
+const fxClosedOrch = freshOpenReadySnapshot();
+fxClosedOrch.decision.orchestration.status = "MARKET_CLOSED";
+assert.equal(checkProvenance(fxClosedOrch).prov.state, "HISTORICAL");
+
+// 8. syncProvenanceBadges downgrades badges immediately when market status clears/expires
+proSandbox.lastData = freshOpenReadySnapshot();
+proSandbox.window.edgeBackendMarketStatus = { phase: "OPEN", lastFetch: Date.now(), liveDataFresh: true };
+proSandbox.window.edgeBackendMarketStatusCheckedAt = Date.now();
+proSandbox.renderBattlefield(proSandbox.lastData);
+proSandbox.renderDecision(proSandbox.lastData, proSandbox.lastData.decision, 82, "BULLISH", "NORMAL");
+assert.equal(getProEl("decision-provenance").getAttribute("data-provenance-state"), "LIVE");
+proSandbox.window.edgeBackendMarketStatus = null;
+proSandbox.window.edgeBackendMarketStatusCheckedAt = 0;
+proSandbox.syncProvenanceBadges();
+assert.equal(getProEl("decision-provenance").getAttribute("data-provenance-state"), "UNVERIFIED");
+assert.equal(getProEl("battle-provenance").getAttribute("data-provenance-state"), "UNVERIFIED");
+
+console.log("Pro integration PASS: decision.orchestration states, non-inference, structural entry geometry, directional & spread risk geometry, and 3-state provenance (LIVE/HISTORICAL/UNVERIFIED)");
+
 

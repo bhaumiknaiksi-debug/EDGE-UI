@@ -652,6 +652,7 @@
     .snapshot-provenance-tag[hidden]{display:none}
     .snapshot-provenance-tag.live{color:var(--accent);border-color:rgba(0,255,136,.32);background:rgba(0,255,136,.06)}
     .snapshot-provenance-tag.historical{color:var(--amber);border-color:rgba(255,170,0,.35);background:rgba(255,170,0,.07)}
+    .snapshot-provenance-tag.unverified{color:var(--red);border-color:rgba(255,51,102,.35);background:rgba(255,51,102,.07)}
     .pro-geometry-box{margin-top:12px;padding:11px 12px;border-radius:11px;border:1px solid var(--border);background:rgba(255,255,255,.02)}
     .pro-geometry-title{font-family:var(--mono);font-size:11px;letter-spacing:1.3px;color:var(--cyan);margin-bottom:6px}
     .pro-geometry-box .risk-table{margin-top:6px}
@@ -1686,6 +1687,8 @@
   var staleTimer = null;
   var consecutiveFails = 0;
   var lastData = null;
+  var lastRenderedSnapshot = null;
+  var suppressNextProvenanceSync = false;
 
   // -- Helpers ----------------------------------------------------------------
   function fmt(n) {
@@ -1938,7 +1941,9 @@
     renderIntel(d.intel, d.pcr, d.volatility);
 
     // Market status
-    updateMarketStatusUI();
+    lastRenderedSnapshot = d;
+    suppressNextProvenanceSync = true;
+    try { updateMarketStatusUI(); } finally { suppressNextProvenanceSync = false; }
   }
 
   // -- Alpha strikes ----------------------------------------------------------
@@ -2149,36 +2154,94 @@
   }
 
   function isSnapshotHistorical(d) {
+    var now = Date.now();
     var dec = (d && d.decision && typeof d.decision === "object") ? d.decision : {};
     var orch = (dec.orchestration && typeof dec.orchestration === "object") ? dec.orchestration : {};
-    var snapshotPhase = String((d && d.market && d.market.phase) || "").toUpperCase();
-    var mStatus = (typeof window !== "undefined" && window.edgeBackendMarketStatus) || null;
+    var snapshotPhase = String((d && d.market && d.market.phase) || "").trim().toUpperCase();
+    var rawTs = (d && typeof d.timestamp === "string") ? d.timestamp.trim() : "";
+    var observed = rawTs && !/^\d+$/.test(rawTs) ? Date.parse(rawTs) : NaN;
+    var hasValidTimestamp = Number.isFinite(observed) && observed > 0 && observed <= now + 20000;
+    var snapshotStale = hasValidTimestamp && (now - observed > 120000);
+    var snapshotFresh = hasValidTimestamp && !snapshotStale;
+
+    var isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    var mStatus = (typeof window !== "undefined" && window.edgeBackendMarketStatus && typeof window.edgeBackendMarketStatus === "object")
+      ? window.edgeBackendMarketStatus : null;
     var checkedAt = (typeof window !== "undefined" && Number(window.edgeBackendMarketStatusCheckedAt || 0)) || 0;
-    var mVerified = !!(mStatus && checkedAt > 0 && Date.now() - checkedAt <= 120000);
-    var mPhase = mVerified ? String(mStatus.phase || "").toUpperCase() : "";
-    var observed = Date.parse(String((d && d.timestamp) || ""));
-    var isStale = Number.isFinite(observed) && (Date.now() - observed > 120000);
-    var historical = !!(
-      orch.status === "MARKET_CLOSED" ||
-      (snapshotPhase && snapshotPhase !== "OPEN") ||
-      (mVerified && (mPhase !== "OPEN" || mStatus.liveDataFresh === false)) ||
-      isStale
+    var statusFresh = !!(
+      isOnline &&
+      mStatus &&
+      Number.isFinite(checkedAt) &&
+      checkedAt > 0 &&
+      checkedAt <= now + 20000 &&
+      (now - checkedAt <= 90000)
     );
-    var timeLabel = Number.isFinite(observed)
+    var mPhase = statusFresh ? String(mStatus.phase || "").trim().toUpperCase() : "";
+    var fetched = statusFresh ? Number(mStatus.lastFetch || 0) : NaN;
+    var hasValidFetch = statusFresh && Number.isFinite(fetched) && fetched > 0 && fetched <= now + 20000;
+    var feedStale = hasValidFetch && (now - fetched > 120000);
+    var feedFresh = hasValidFetch && !feedStale && mStatus.liveDataFresh === true && mStatus.tokenExpired !== true;
+
+    var confirmedClosed = (
+      orch.status === "MARKET_CLOSED" ||
+      snapshotPhase === "CLOSED" ||
+      snapshotPhase === "PRE_OPEN" ||
+      (statusFresh && (mPhase === "CLOSED" || mPhase === "PRE_OPEN"))
+    );
+
+    var positivelyLive = !!(
+      !confirmedClosed &&
+      statusFresh &&
+      mPhase === "OPEN" &&
+      feedFresh &&
+      snapshotPhase === "OPEN" &&
+      snapshotFresh
+    );
+
+    var state = (confirmedClosed || snapshotStale || feedStale)
+      ? "HISTORICAL"
+      : (positivelyLive ? "LIVE" : "UNVERIFIED");
+
+    var timeLabel = hasValidTimestamp
       ? new Date(observed).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }) + " IST"
       : "";
+
+    var prefix = state === "LIVE"
+      ? "LIVE MARKET DATA"
+      : state === "HISTORICAL"
+        ? "HISTORICAL SNAPSHOT · NOT LIVE"
+        : "UNVERIFIED DATA · NOT LIVE";
+
     return {
-      historical: historical,
-      label: (historical ? "HISTORICAL SNAPSHOT · NOT LIVE" : "LIVE MARKET DATA") + (timeLabel ? " · " + timeLabel : "")
+      state: state,
+      live: state === "LIVE",
+      historical: state === "HISTORICAL",
+      unverified: state === "UNVERIFIED",
+      label: prefix + (timeLabel ? " · " + timeLabel : "")
     };
   }
 
   function applyProvenanceBadge(id, info) {
     var el = document.getElementById(id);
     if (!el) return;
+    var state = (info && info.state) || (info && info.historical ? "HISTORICAL" : "UNVERIFIED");
+    var cls = state === "LIVE" ? "live" : state === "HISTORICAL" ? "historical" : "unverified";
     el.hidden = false;
-    el.className = "snapshot-provenance-tag pro-only " + (info.historical ? "historical" : "live");
-    el.textContent = info.label;
+    el.className = "snapshot-provenance-tag pro-only " + cls;
+    el.setAttribute("data-provenance-state", state);
+    el.textContent = (info && info.label) || "UNVERIFIED DATA · NOT LIVE";
+  }
+
+  function syncProvenanceBadges() {
+    var snap = (typeof lastRenderedSnapshot !== "undefined" && lastRenderedSnapshot && typeof lastRenderedSnapshot === "object")
+      ? lastRenderedSnapshot
+      : (typeof lastData !== "undefined" && lastData && typeof lastData === "object")
+        ? lastData
+        : null;
+    if (!snap) return;
+    var prov = isSnapshotHistorical(snap);
+    applyProvenanceBadge("battle-provenance", prov);
+    if (snap.decision) applyProvenanceBadge("decision-provenance", prov);
   }
 
   function formatGeoCode(code) {
@@ -2305,7 +2368,8 @@
     });
     setText("battle-now",spot!==null?spot.toLocaleString("en-IN"):"--");
     var note="Support and resistance are market context — not instructions.";
-    if(prov.historical) note="Historical snapshot — do not act until live market confirmation. "+(plan.triggerText||"");
+    if(prov.state==="HISTORICAL") note="Historical snapshot — do not act until live market confirmation. "+(plan.triggerText||"");
+    else if(prov.state==="UNVERIFIED") note="Live market status unverified — verify feed before acting. "+(plan.triggerText||"");
     else if(plan.backendStatus==="WAIT_FOR_TRIGGER"&&plan.triggerText) note="Waiting for anchor "+anchorLabel+(anchorLevel!==null?" ("+formatIndexLevel(anchorLevel)+")":"")+": "+plan.triggerText;
     else if(plan.backendStatus==="READY_TO_EXECUTE") note="The backend's final execution gate is READY ("+anchorLabel+(anchorLevel!==null?" @ "+formatIndexLevel(anchorLevel):"")+"). Open Action for risk & contracts.";
     else if(plan.triggerText) note=plan.triggerText;
@@ -3452,6 +3516,7 @@
       setText("simple-time-until-open",mins===null?"--":Math.floor(mins/60)+"h "+mins%60+"m");
       setText("simple-last-session",feedTime>0?new Date(feedTime).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata",weekday:"short",day:"numeric",month:"short"}):"--");
     }
+    if((typeof suppressNextProvenanceSync==="undefined"||!suppressNextProvenanceSync)&&typeof syncProvenanceBadges==="function")syncProvenanceBadges();
   }
   window.edgeApplyMarketStatus=function(){updateMarketStatusUI();renderSimpleSignals();};
 
