@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { makeBackend9d5a341Fixtures } from "./fixtures/backend-9d5a341.mjs";
 
 const [html, push, worker, pwa, vercel] = await Promise.all([
   readFile("index.html", "utf8"),
@@ -428,3 +429,200 @@ dteOne.market.daysToExpiry = 1;
 simpleSandbox.renderSimpleSignals(dteOne);
 assert.equal(simpleEl('simple-dte').textContent,'1 DAY LEFT');
 console.log("Command Centre PASS: unknown state, paper-only guard, stale reconciliation, monthly lock, wrong policy, stopped halt acknowledgement, session arming and shell assets");
+
+// Targeted Pro integration checks against backend commit 9d5a341 shapes.
+const validateStart = html.indexOf("  function validStrategyName(strategy) {");
+const validateEnd = html.indexOf("  function renderTimeline(entries) {", validateStart);
+const actionStart = html.indexOf("  // -- Actionable decision / trade plan ---------------------------------------");
+const actionEnd = html.indexOf("  function renderCandidatePlans(d) {", actionStart);
+const planStart = html.indexOf("  function makeActionablePlan(d, dec, confidence, bias, ivRegime) {");
+const planEnd = html.indexOf("  // -- Intel panel ------------------------------------------------------------", planStart);
+assert.ok(validateStart > 0 && validateEnd > validateStart);
+assert.ok(actionStart > 0 && actionEnd > actionStart);
+assert.ok(planStart > 0 && planEnd > planStart);
+
+function makeDomNode(tagName = "div") {
+  return {
+    tagName: tagName.toUpperCase(),
+    className: "",
+    textContent: "",
+    innerHTML: "",
+    hidden: false,
+    style: {},
+    attrs: {},
+    children: [],
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...nodes) { this.children = nodes.slice(); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    querySelector(sel) {
+      if (sel === ".pop-fill") {
+        if (!this._popFill) this._popFill = makeDomNode("div");
+        return this._popFill;
+      }
+      return null;
+    }
+  };
+}
+const proElements = new Map();
+function getProEl(id) {
+  if (!proElements.has(id)) proElements.set(id, makeDomNode("div"));
+  return proElements.get(id);
+}
+const proCheckedAt = Date.now();
+const proSandbox = {
+  lastData: null,
+  document: {
+    getElementById: getProEl,
+    createElement(tag) { return makeDomNode(tag); },
+    querySelector() { return null; }
+  },
+  navigator: { onLine: true },
+  window: {
+    edgeBackendMarketStatus: { phase: "OPEN", lastFetch: proCheckedAt, liveDataFresh: true },
+    edgeBackendMarketStatusCheckedAt: proCheckedAt
+  },
+  Date,
+  setText(id, val) { getProEl(id).textContent = (val !== undefined && val !== null) ? String(val) : "--"; },
+  setSafeHTML(el, val) { if (el) el.innerHTML = String(val ?? ""); },
+  highlightThesis(t) { return String(t || ""); }
+};
+vm.createContext(proSandbox);
+vm.runInContext(
+  html.slice(validateStart, validateEnd) + "\n" +
+  html.slice(actionStart, actionEnd) + "\n" +
+  html.slice(planStart, planEnd),
+  proSandbox
+);
+
+const fixtures = makeBackend9d5a341Fixtures(new Date().toISOString());
+
+// Priority 1: decision.orchestration mapping across all 7 states without d.orchestration.
+const expectedStates = [
+  ["READY_TO_EXECUTE", "EXECUTE", "READY", "READY TO EXECUTE"],
+  ["WAIT_FOR_TRIGGER", "SIGNAL", "WAIT TRIGGER", "WAIT FOR TRIGGER"],
+  ["WAIT_FOR_PRICE", "SIGNAL", "WAIT PRICE", "WAIT FOR PRICE"],
+  ["WAIT_FOR_LIQUIDITY", "SIGNAL", "WAIT LIQUIDITY", "WAIT FOR LIQUIDITY"],
+  ["POSITION_BLOCKED", "BLOCKED", "POSITION BLOCKED", "POSITION BLOCKED"],
+  ["MARKET_CLOSED", "BLOCKED", "MARKET CLOSED", "MARKET CLOSED"],
+  ["NO_TRADE", "BLOCKED", "NO TRADE", "NO TRADE"]
+];
+for (const [orchStatus, internalStatus, badge, actionLabel] of expectedStates) {
+  const fx = structuredClone(fixtures[orchStatus]);
+  assert.equal(fx.orchestration, undefined, "Fixture must use decision.orchestration only");
+  const made = proSandbox.makeActionablePlan(fx, fx.decision, fx.signalQuality, fx.bias, fx.ivRegime);
+  assert.equal(made.actionable.backendStatus, orchStatus, `${orchStatus}: backendStatus mismatch`);
+  assert.equal(made.actionable.status, internalStatus, `${orchStatus}: internal status mismatch`);
+  assert.equal(made.actionable.action, actionLabel, `${orchStatus}: action label mismatch`);
+
+  proSandbox.renderBattlefield(fx);
+  proSandbox.renderHumanSummary(fx);
+  proSandbox.renderDecision(fx, fx.decision, fx.signalQuality, fx.bias, fx.ivRegime, { thesis: "Test thesis" });
+  assert.equal(getProEl("decision-action").textContent, badge, `${orchStatus}: Action badge mismatch`);
+  assert.equal(getProEl("glance-state").textContent, badge, `${orchStatus}: Glance badge mismatch`);
+}
+
+// Never infer READY from high confidence, bullish bias, tier A, score, or vetoed executionAllowed=false.
+const vetoed = structuredClone(fixtures.READY_TO_EXECUTE);
+vetoed.confidence = 99;
+vetoed.signalQuality = 99;
+vetoed.decision.orchestration.executionAllowed = false;
+const madeVetoed = proSandbox.makeActionablePlan(vetoed, vetoed.decision, 99, "BULLISH", "NORMAL");
+assert.notEqual(madeVetoed.actionable.backendStatus, "READY_TO_EXECUTE", "executionAllowed:false must veto READY");
+assert.notEqual(madeVetoed.actionable.status, "EXECUTE");
+
+const missingOrch = structuredClone(fixtures.READY_TO_EXECUTE);
+delete missingOrch.decision.orchestration;
+missingOrch.confidence = 99;
+missingOrch.signalQuality = 99;
+const madeMissingOrch = proSandbox.makeActionablePlan(missingOrch, missingOrch.decision, 99, "BULLISH", "NORMAL");
+assert.notEqual(madeMissingOrch.actionable.backendStatus, "READY_TO_EXECUTE", "Missing orchestration must never infer READY");
+assert.notEqual(madeMissingOrch.actionable.status, "EXECUTE");
+
+// Priority 2: Structural entry geometry fields on READY_TO_EXECUTE, WAIT_FOR_TRIGGER, WAIT_FOR_PRICE
+const fxReady = structuredClone(fixtures.READY_TO_EXECUTE);
+proSandbox.renderBattlefield(fxReady);
+proSandbox.renderDecision(fxReady, fxReady.decision, fxReady.signalQuality, fxReady.bias, fxReady.ivRegime);
+const readyEntryHtml = getProEl("entry-geometry-wrap").innerHTML;
+const readyBattleHtml = getProEl("battle-entry-meta").innerHTML;
+for (const expectedText of [
+  "Anchored bullish trigger around ORB_HIGH 25365.",
+  "ORB BREAKOUT",
+  "ORB HIGH",
+  "25,365",
+  "25,335",
+  "+18.50 / 75.00 pts",
+  "VWAP PULLBACK NO",
+  "NOT EXHAUSTED",
+  "FALSE-BREAK CLEAR"
+]) {
+  assert.ok(readyEntryHtml.includes(expectedText), `Action entry geometry missing: ${expectedText}`);
+  assert.ok(readyBattleHtml.includes(expectedText), `Battlefield entry geometry missing: ${expectedText}`);
+}
+const battleLabels = getProEl("battle-track").children.map(c => c.children[0].textContent + "=" + c.children[2].textContent).join(" | ");
+assert.ok(battleLabels.includes("ORB HIGH=25,365"), `Battlefield track must plot anchor: ${battleLabels}`);
+assert.ok(battleLabels.includes("Invalidation=25,335"), `Battlefield track must plot invalidation: ${battleLabels}`);
+
+const fxTrig = structuredClone(fixtures.WAIT_FOR_TRIGGER);
+proSandbox.renderDecision(fxTrig, fxTrig.decision, fxTrig.signalQuality, fxTrig.bias, fxTrig.ivRegime);
+const trigEntryHtml = getProEl("entry-geometry-wrap").innerHTML;
+for (const expectedText of ["ORB LOW", "25,310", "25,360", "+0.00 / 70.00 pts", "VWAP PULLBACK ACTIVE", "FALSE-BREAK GUARDED"]) {
+  assert.ok(trigEntryHtml.includes(expectedText), `WAIT_FOR_TRIGGER geometry missing: ${expectedText}`);
+}
+
+const fxPrice = structuredClone(fixtures.WAIT_FOR_PRICE);
+proSandbox.renderDecision(fxPrice, fxPrice.decision, fxPrice.signalQuality, fxPrice.bias, fxPrice.ivRegime);
+assert.ok(getProEl("entry-geometry-wrap").innerHTML.includes("EXHAUSTED"), "Exhausted flag must surface in Pro Action");
+
+// Priority 3: Directional single-leg risk geometry (premium vs NIFTY levels, stop, target1, target2, rrTarget1, rrTarget2)
+proSandbox.renderDecision(fxReady, fxReady.decision, fxReady.signalQuality, fxReady.bias, fxReady.ivRegime);
+const singleRiskHtml = getProEl("risk-table-wrap").innerHTML;
+for (const expectedText of [
+  "₹84.20",
+  "NIFTY 25,335 (ORB low 25335)",
+  "₹148.00",
+  "NIFTY 25,490 (EM high 25490)",
+  "₹175.50",
+  "NIFTY 25,560 (CE wall 25560)",
+  "1.25x",
+  "2.23x",
+  "OPTION PREMIUM",
+  "NIFTY LEVEL"
+]) {
+  assert.ok(singleRiskHtml.includes(expectedText), `Single-leg risk geometry missing: ${expectedText}`);
+}
+
+// Priority 3: Spread debit/credit preservation (never mislabeled as NIFTY levels)
+const fxSpread = structuredClone(fixtures.BULL_PUT_SPREAD);
+proSandbox.renderDecision(fxSpread, fxSpread.decision, fxSpread.signalQuality, fxSpread.bias, fxSpread.ivRegime);
+const spreadRiskHtml = getProEl("risk-table-wrap").innerHTML;
+for (const expectedText of [
+  "NET CREDIT",
+  "42.50 pts (SPREAD CREDIT)",
+  "71.25 pts (SPREAD DEBIT)",
+  "21.25 pts (SPREAD DEBIT)",
+  "10.63 pts (SPREAD DEBIT)",
+  "0.74x",
+  "1.11x",
+  "NIFTY 25258"
+]) {
+  assert.ok(spreadRiskHtml.includes(expectedText), `Spread risk geometry missing: ${expectedText}`);
+}
+assert.doesNotMatch(spreadRiskHtml, /NIFTY 71\.25|NIFTY 21\.25|NIFTY 10\.63/, "Spread exit debit values must never be labeled as NIFTY levels");
+
+// Missing values remain Unavailable (never fabricated) and historical snapshots are marked clearly
+const fxMissing = structuredClone(fixtures.READY_TO_EXECUTE);
+fxMissing.market.phase = "CLOSED";
+fxMissing.decision.orchestration.status = "MARKET_CLOSED";
+fxMissing.decision.entry.evidence.anchorLevel = null;
+fxMissing.decision.entry.evidence.invalidationLevel = null;
+fxMissing.decision.entry.snapshot.invalidationLevel = null;
+delete fxMissing.decision.risk.target2;
+fxMissing.decision.risk.rrTarget2 = null;
+proSandbox.renderDecision(fxMissing, fxMissing.decision, fxMissing.signalQuality, fxMissing.bias, fxMissing.ivRegime);
+assert.match(getProEl("decision-provenance").textContent, /HISTORICAL SNAPSHOT · NOT LIVE/, "Closed snapshot must show historical provenance");
+assert.ok(getProEl("entry-geometry-wrap").innerHTML.includes("Unavailable"), "Missing entry levels must display Unavailable");
+assert.ok(getProEl("risk-table-wrap").innerHTML.includes("Unavailable"), "Missing target2/rrTarget2 must display Unavailable");
+
+console.log("Pro integration PASS: decision.orchestration states, non-inference, structural entry geometry, directional & spread risk geometry, and provenance honesty");
+

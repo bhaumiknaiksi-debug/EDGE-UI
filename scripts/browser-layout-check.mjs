@@ -6,6 +6,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { promisify } from 'node:util';
 
+import { makeBackend9d5a341Fixtures } from './fixtures/backend-9d5a341.mjs';
+
 const execFileAsync = promisify(execFile);
 
 const ROOT = process.cwd();
@@ -25,57 +27,6 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml'
 };
-
-function makeMockDashboard(nowIso) {
-  return {
-    timestamp: nowIso,
-    spot: 25390.5,
-    expiryDate: '2026-12-29',
-    dte: 1,
-    bias: 'BULLISH',
-    ivRegime: 'NORMAL',
-    signalQuality: 78,
-    support: { strike: 25350 },
-    resistance: { strike: 25450 },
-    expectedMove: { points: 140, low: 25250, high: 25530 },
-    alphas: [
-      { strike: 25350, side: 'CE', ceOI: 12456700, peOI: 18943200, ceDelta: 0.54, peDelta: -0.46, ceIV: 13.4, peIV: 14.1 },
-      { strike: 25400, side: 'CE', ceOI: 22410000, peOI: 15200000, ceDelta: 0.48, peDelta: -0.52, ceIV: 13.2, peIV: 13.9 }
-    ],
-    market: {
-      phase: 'OPEN',
-      spotPrice: 25390.5,
-      expiryDate: '2026-12-29',
-      daysToExpiry: 1,
-      volatilityRegime: 'NORMAL',
-      chartIntelligence: {
-        verdict: 'BULLISH',
-        previousDay: { high: 25420, low: 25240, close: 25300 },
-        story: { headline: 'Opening range reclaimed above VWAP.', points: ['Buyers holding 25,360 VWAP support.'] },
-        participation: { state: 'ABOVE_RECENT_AVERAGE', relativeVolume: 1.24 }
-      },
-      context: {
-        sessionHigh: 25410,
-        sessionLow: 25305,
-        sessionChangePct: 0.36
-      }
-    },
-    decision: {
-      strategy: 'LONG_CALL',
-      volatilityRegime: 'NORMAL',
-      signalTier: { tier: 'B', executionAllowed: false },
-      orchestration: { status: 'WAIT_FOR_TRIGGER', executionAllowed: false, blockers: ['WAIT_FOR_TRIGGER'] },
-      entry: { priceReady: true, liquidityReady: true, reason: 'Watching ORB breakout hold above 25365.', trigger: 'Hold 25365', invalidation: ['VWAP 25360'] },
-      researchCandidatePlans: {
-        plans: {
-          A: { available: true, executionAllowed: true, backendStatus: 'READY_TO_EXECUTE', strategy: 'LONG_CALL', description: 'ORB breakout contract', legs: { buyLeg: { contractId: 'NIFTY 29 DEC 25350 CE', strike: 25350, type: 'CE', ask: 70.15, bid: 69.85, premium: 70.0 } } },
-          B: { available: false, strategy: 'LONG_CALL', description: 'No contract yet', legs: {} },
-          C: { available: true, strategy: 'LONG_CALL', description: 'Developing call', legs: { buyLeg: { contractId: 'NIFTY 29 DEC 25400 CE', strike: 25400, type: 'CE', ask: 48.5, bid: 48.0, premium: 48.25 } } }
-        }
-      }
-    }
-  };
-}
 
 class CDPClient {
   constructor(wsUrl) {
@@ -129,24 +80,35 @@ class CDPClient {
     return;
   }
 
+  let activeScenario = 'READY_TO_EXECUTE';
+  let activeMarketPhase = 'OPEN';
   let baseUrl = '';
   const server = http.createServer(async (req, res) => {
     try {
       const reqUrl = new URL(req.url, baseUrl || 'http://127.0.0.1');
       const nowIso = new Date().toISOString();
+      const fixtures = makeBackend9d5a341Fixtures(nowIso);
+      const currentFixture = fixtures[activeScenario] || fixtures.READY_TO_EXECUTE;
       if (reqUrl.pathname === '/api/v1/market/status') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ phase: 'OPEN', serverTime: nowIso, lastFetch: Date.now(), liveDataFresh: true, minutesRemaining: 120, nextOpen: null }));
+        res.end(JSON.stringify({
+          phase: activeMarketPhase,
+          serverTime: nowIso,
+          lastFetch: Date.now(),
+          liveDataFresh: activeMarketPhase === 'OPEN',
+          minutesRemaining: activeMarketPhase === 'OPEN' ? 120 : 0,
+          nextOpen: activeMarketPhase === 'OPEN' ? null : new Date(Date.now() + 86400000).toISOString()
+        }));
         return;
       }
       if (reqUrl.pathname === '/data' || reqUrl.pathname === '/analysis' || reqUrl.pathname === '/api/v1/dashboard') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(makeMockDashboard(nowIso)));
+        res.end(JSON.stringify(currentFixture));
         return;
       }
       if (reqUrl.pathname === '/history') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ entries: [{ ts: new Date(Date.now() - 120000).toISOString(), spot: 25360 }, { ts: nowIso, spot: 25390.5 }] }));
+        res.end(JSON.stringify({ entries: [{ ts: new Date(Date.now() - 120000).toISOString(), spot: 25360 }, { ts: nowIso, spot: 25383.5 }] }));
         return;
       }
       if (reqUrl.pathname === '/api/v1/push/config') {
@@ -180,6 +142,9 @@ class CDPClient {
 
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const screenshotDir = process.env.EDGE_SCREENSHOT_DIR || '';
+  if (screenshotDir) await fs.mkdir(screenshotDir, { recursive: true });
 
   const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'edge-chrome-'));
   const chrome = spawn(chromePath, [
@@ -218,11 +183,19 @@ class CDPClient {
     const cfgUrl = await cdp.evaluate('window.EDGE_CONFIG && window.EDGE_CONFIG.backendUrl');
     assert.equal(cfgUrl, baseUrl, 'config.js must resolve baseUrl cleanly');
 
-    // Check zero CSP or JS errors in logs/exceptions
-    const cspErrors = cdp.events
-      .filter(e => e.method === 'Log.entryAdded' && /frame-ancestors|Content Security Policy/i.test(e.params?.entry?.text || ''))
-      .map(e => e.params.entry.text);
-    assert.equal(cspErrors.length, 0, 'Unexpected CSP console errors: ' + JSON.stringify(cspErrors));
+    async function saveShot(name, selector) {
+      if (!screenshotDir) return;
+      if (selector) {
+        await cdp.evaluate(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' });
+        })()`);
+        await new Promise(r => setTimeout(r, 80));
+      }
+      const res = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(screenshotDir, `${name}.png`), Buffer.from(res.data, 'base64'));
+      await cdp.evaluate('window.scrollTo(0, 0)');
+    }
 
     const viewports = [
       { width: 1280, height: 712, label: 'desktop-1280' },
@@ -244,7 +217,7 @@ class CDPClient {
           if (tab === 'lab' && mode === 'pro') {
             await cdp.evaluate(`(() => { const d = document.getElementById('edge-advanced-diagnostics'); if (d) d.open = true; })()`);
           }
-          await new Promise(r => setTimeout(r, 80));
+          await new Promise(r => setTimeout(r, 90));
 
           const metrics = await cdp.evaluate(`(() => {
             const overflow = document.documentElement.scrollWidth - window.innerWidth;
@@ -264,7 +237,12 @@ class CDPClient {
             const dockRect = dockVisible ? dock.getBoundingClientRect() : null;
             const dockOverFooter = !!(dockRect && footerRect && dockRect.top < footerRect.bottom - 2 && dockRect.bottom > footerRect.top + 2);
             window.scrollTo(0, 0);
-            return { overflow, hasLiteralNewline, recW: recRect.width, analyseOpenVisible, analyseClipped, simpleDte, rowText, dockOverFooter };
+            const battleMetaVisible = !!(document.getElementById('battle-entry-meta')?.offsetParent);
+            const actionGeoVisible = !!(document.getElementById('entry-geometry-wrap')?.offsetParent);
+            const decisionBadge = document.getElementById('decision-action')?.textContent || '';
+            const battleText = document.getElementById('battle-entry-meta')?.innerText || '';
+            const actionText = document.getElementById('decision-card')?.innerText || '';
+            return { overflow, hasLiteralNewline, recW: recRect.width, analyseOpenVisible, analyseClipped, simpleDte, rowText, dockOverFooter, battleMetaVisible, actionGeoVisible, decisionBadge, battleText, actionText };
           })()`);
 
           assert.ok(metrics.overflow <= 1, `${vp.label} ${mode}/${tab} horizontal overflow: ${metrics.overflow}px`);
@@ -275,11 +253,95 @@ class CDPClient {
           assert.equal(metrics.simpleDte, '1 DAY LEFT', `${vp.label} DTE grammar check failed: ${metrics.simpleDte}`);
           assert.ok(!/·\s+·/.test(metrics.rowText), `${vp.label} stitch matrix contains blank middot separator`);
           assert.equal(metrics.dockOverFooter, false, `${vp.label} ${mode}/${tab} floating dock overlapped footer at scroll bottom`);
+
+          if (mode === 'simple') {
+            assert.equal(metrics.battleMetaVisible, false, `${vp.label} Simple mode must hide Battlefield structural geometry`);
+            assert.equal(metrics.actionGeoVisible, false, `${vp.label} Simple mode must hide Pro entry geometry`);
+          } else if (tab === 'radar') {
+            assert.equal(metrics.battleMetaVisible, true, `${vp.label} Pro radar must show structural entry geometry in Battlefield`);
+            assert.ok(metrics.battleText.includes('ORB HIGH') && metrics.battleText.includes('25,365') && metrics.battleText.includes('25,335'), `${vp.label} Battlefield missing anchor/invalidation levels`);
+          } else if (tab === 'trade') {
+            assert.equal(metrics.actionGeoVisible, true, `${vp.label} Pro action must show structural entry geometry`);
+            assert.equal(metrics.decisionBadge, 'READY');
+            assert.ok(metrics.actionText.includes('₹84.20') && metrics.actionText.includes('NIFTY 25,335') && metrics.actionText.includes('₹148.00') && metrics.actionText.includes('₹175.50') && metrics.actionText.includes('1.25x') && metrics.actionText.includes('2.23x'), `${vp.label} Pro action missing full directional risk geometry`);
+          }
+
+          if (vp.label === 'desktop-1280' && mode === 'pro' && tab === 'radar') {
+            await saveShot('pro-radar-ready-1280x712', '.battlefield-card');
+          }
+          if (vp.label === 'desktop-1280' && mode === 'pro' && tab === 'trade') {
+            await saveShot('pro-trade-ready-1280x712', '#decision-block');
+          }
+          if (vp.label === 'iphone-390' && mode === 'pro' && tab === 'radar') {
+            await saveShot('pro-radar-ready-390x844', '.battlefield-card');
+          }
+          if (vp.label === 'iphone-390' && mode === 'pro' && tab === 'trade') {
+            await saveShot('pro-trade-ready-390x844', '#decision-block');
+          }
+          if (vp.label === 'iphone-390' && mode === 'simple' && tab === 'radar') {
+            await saveShot('simple-radar-ready-390x844', '#simple-tier-a');
+          }
+          if (vp.label === 'compact-320' && mode === 'pro' && tab === 'trade') {
+            await saveShot('pro-trade-ready-320x568', '#risk-table-wrap');
+          }
         }
       }
     }
 
-    console.log('Browser layout & interaction check PASS across 1280x712, 768x1024, 390x844, 320x568 (Simple/Pro x 3 tabs)');
+    // Cycle through remaining backend 9d5a341 execution states + credit spread in real browser Pro/Trade view (iPhone 390x844).
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.evaluate(`document.querySelector('[data-view-mode="pro"]').click(); document.querySelector('[data-edge-tab="trade"]').click();`);
+    const browserFixtures = makeBackend9d5a341Fixtures(new Date().toISOString());
+    const stateChecks = [
+      ['WAIT_FOR_TRIGGER', 'OPEN', 'WAIT TRIGGER', ['ORB LOW', 'NIFTY 25,310', 'NIFTY 25,360', 'VWAP PULLBACK ACTIVE', 'FALSE-BREAK GUARDED']],
+      ['WAIT_FOR_PRICE', 'OPEN', 'WAIT PRICE', ['VWAP', 'NIFTY 25,372', 'EXHAUSTED']],
+      ['WAIT_FOR_LIQUIDITY', 'OPEN', 'WAIT LIQUIDITY', ['ORB HIGH', '14.5%']],
+      ['POSITION_BLOCKED', 'OPEN', 'POSITION BLOCKED', ['Daily loss allowance', 'POSITION BLOCKED']],
+      ['MARKET_CLOSED', 'CLOSED', 'MARKET CLOSED', ['HISTORICAL SNAPSHOT · NOT LIVE', 'UNAVAILABLE']],
+      ['NO_TRADE', 'OPEN', 'NO TRADE', ['NO TRADE']],
+      ['BULL_PUT_SPREAD', 'OPEN', 'READY', ['42.50 pts (SPREAD CREDIT)', '71.25 pts (SPREAD DEBIT)', '21.25 pts (SPREAD DEBIT)', '10.63 pts (SPREAD DEBIT)', '0.74x', '1.11x', 'NIFTY 25258']]
+    ];
+    for (const [key, phase, expectedBadge, expectedStrings] of stateChecks) {
+      activeScenario = key;
+      activeMarketPhase = phase;
+      await cdp.evaluate(`(() => {
+        const ts = new Date().toISOString();
+        window.edgeBackendMarketStatus = ${JSON.stringify({ phase, serverTime: new Date().toISOString(), lastFetch: Date.now(), liveDataFresh: phase === 'OPEN' })};
+        window.edgeBackendMarketStatusCheckedAt = Date.now();
+        const fx = ${JSON.stringify(browserFixtures[key])};
+        fx.timestamp = ts;
+        render(fx);
+      })()`);
+      await new Promise(r => setTimeout(r, 80));
+      const view = await cdp.evaluate(`({
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        badge: document.getElementById('decision-action')?.textContent || '',
+        cardText: document.getElementById('decision-card')?.innerText || ''
+      })`);
+      assert.ok(view.overflow <= 1, `${key} overflow in Pro/Trade 390x844: ${view.overflow}px`);
+      assert.equal(view.badge, expectedBadge, `${key} badge mismatch in browser: ${view.badge}`);
+      for (const s of expectedStrings) {
+        assert.ok(view.cardText.includes(s), `${key} rendered DOM missing "${s}"`);
+      }
+      if (key === 'BULL_PUT_SPREAD') {
+        assert.doesNotMatch(view.cardText, /NIFTY 71\.25|NIFTY 21\.25|NIFTY 10\.63/, 'Spread debit prices must not appear with NIFTY label');
+        await saveShot('pro-trade-spread-390x844', '#decision-block');
+        await saveShot('pro-trade-spread-risk-390x844', '#risk-table-wrap');
+      }
+      if (key === 'WAIT_FOR_PRICE') await saveShot('pro-trade-wait-price-390x844', '#decision-block');
+      if (key === 'MARKET_CLOSED') await saveShot('pro-trade-market-closed-390x844', '#decision-block');
+    }
+
+    // Check zero CSP, Log, console.error, or uncaught exception events
+    const logErrors = cdp.events
+      .filter(e =>
+        (e.method === 'Log.entryAdded' && (e.params?.entry?.level === 'error' || /frame-ancestors|Content Security Policy/i.test(e.params?.entry?.text || ''))) ||
+        (e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error') ||
+        e.method === 'Runtime.exceptionThrown'
+      );
+    assert.equal(logErrors.length, 0, 'Unexpected browser console/CSP/runtime errors: ' + JSON.stringify(logErrors));
+
+    console.log('Browser layout & interaction check PASS across 1280x712, 768x1024, 390x844, 320x568 (Simple/Pro x 3 tabs + all 7 execution states & geometry)');
   } finally {
     if (cdp) cdp.close();
     await new Promise(resolve => {
@@ -292,3 +354,4 @@ class CDPClient {
     await fs.rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
 })();
+
